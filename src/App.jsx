@@ -651,19 +651,7 @@ const loadInitialStore = () => {
         return { trips, activeTripId, updatedAt: parsed.updatedAt || new Date().toISOString() };
       }
     }
-    // Migrate legacy single-trip data if available
-    const rawV2 = localStorage.getItem(LEGACY_STORAGE_KEY_V2);
-    if (rawV2) {
-      const parsedV2 = JSON.parse(rawV2);
-      if (parsedV2 && Array.isArray(parsedV2.days)) {
-        const migrated = normalizeTrip(parsedV2);
-        return {
-          trips: [migrated],
-          activeTripId: migrated.id,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-    }
+    
   } catch {
     // ignore storage errors
   }
