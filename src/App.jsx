@@ -29,10 +29,13 @@ import {
   CalendarRange,
   CalendarDays,
   List,
+  Menu,
+  Compass,
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
-const STORAGE_KEY = 'couple_trip_planner_v2';
+const STORAGE_KEY_V3 = 'couple_trip_planner_v3_list';
+const LEGACY_STORAGE_KEY_V2 = 'couple_trip_planner_v2';
 const SUPABASE_CFG_KEY = 'couple_trip_supabase_cfg_v1';
 
 const CATEGORIES = [
@@ -136,6 +139,7 @@ const buildDaysFromRange = (startStr, endStr, existingDays = []) => {
 };
 
 const makeMockTrip = () => ({
+  id: 'trip-tokyo-mock',
   title: '도쿄 2박 3일 커플 여행',
   subtitle: '예시 일정입니다. 편집 버튼으로 자유롭게 수정하세요.',
   coverImage: '',
@@ -229,24 +233,48 @@ const makeMockTrip = () => ({
   updatedAt: new Date().toISOString(),
 });
 
-const loadLocalTrip = () => {
+const normalizeTrip = (raw) => ({
+  id: raw?.id || uid(),
+  title: raw?.title ?? '우리의 여행 일정',
+  subtitle: raw?.subtitle ?? '',
+  coverImage: raw?.coverImage ?? '',
+  startDate: raw?.startDate ?? '',
+  endDate: raw?.endDate ?? '',
+  days: Array.isArray(raw?.days) ? raw.days : [],
+  updatedAt: raw?.updatedAt ?? new Date().toISOString(),
+});
+
+const loadInitialStore = () => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return makeMockTrip();
-    const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.days)) return makeMockTrip();
-    return {
-      title: parsed.title ?? '우리의 여행 일정',
-      subtitle: parsed.subtitle ?? '',
-      coverImage: parsed.coverImage ?? '',
-      startDate: parsed.startDate ?? '',
-      endDate: parsed.endDate ?? '',
-      days: parsed.days,
-      updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-    };
+    const rawV3 = localStorage.getItem(STORAGE_KEY_V3);
+    if (rawV3) {
+      const parsed = JSON.parse(rawV3);
+      if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+        const trips = parsed.trips.map(normalizeTrip);
+        const activeTripId = trips.some((t) => t.id === parsed.activeTripId)
+          ? parsed.activeTripId
+          : trips[0].id;
+        return { trips, activeTripId, updatedAt: parsed.updatedAt || new Date().toISOString() };
+      }
+    }
+    // Migrate legacy single-trip data if available
+    const rawV2 = localStorage.getItem(LEGACY_STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsedV2 = JSON.parse(rawV2);
+      if (parsedV2 && Array.isArray(parsedV2.days)) {
+        const migrated = normalizeTrip(parsedV2);
+        return {
+          trips: [migrated],
+          activeTripId: migrated.id,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
   } catch {
-    return makeMockTrip();
+    // ignore storage errors
   }
+  const mock = makeMockTrip();
+  return { trips: [mock], activeTripId: mock.id, updatedAt: new Date().toISOString() };
 };
 
 const loadSupabaseCfg = () => {
@@ -271,6 +299,9 @@ const buildGoogleMapsUrl = (item) => {
   const q = item.placeName || item.title || '';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 };
+
+const countTripItems = (trip) =>
+  (trip?.days || []).reduce((sum, d) => sum + (d.items?.length || 0), 0);
 
 const generateTripText = (trip) => {
   const lines = [];
@@ -325,12 +356,17 @@ const generateTripText = (trip) => {
 };
 
 export default function App() {
-  const [trip, setTrip] = useState(loadLocalTrip);
+  const [store, setStore] = useState(loadInitialStore);
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
   const [selectedDayId, setSelectedDayId] = useState('ALL');
+
+  const trip = useMemo(
+    () => store.trips.find((t) => t.id === store.activeTripId) || store.trips[0],
+    [store.trips, store.activeTripId]
+  );
+
   const [calendarMonth, setCalendarMonth] = useState(() => {
-    const initial = loadLocalTrip();
-    const baseDateStr = initial.startDate || initial.days[0]?.date;
+    const baseDateStr = trip?.startDate || trip?.days?.[0]?.date;
     if (baseDateStr) {
       const d = new Date(baseDateStr + 'T00:00:00');
       if (!Number.isNaN(d.getTime())) {
@@ -340,16 +376,25 @@ export default function App() {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
-  const [selectedCalDate, setSelectedCalDate] = useState(() => {
-    const initial = loadLocalTrip();
-    return initial.startDate || initial.days[0]?.date || '';
-  });
+  const [selectedCalDate, setSelectedCalDate] = useState(
+    () => trip?.startDate || trip?.days?.[0]?.date || ''
+  );
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [expandedMemos, setExpandedMemos] = useState({});
   const [toast, setToast] = useState('');
+
+  // Trip List & New Trip Modals
+  const [tripListOpen, setTripListOpen] = useState(false);
+  const [newTripModalOpen, setNewTripModalOpen] = useState(false);
+  const [newTripDraft, setNewTripDraft] = useState({
+    title: '',
+    subtitle: '',
+    startDate: '',
+    endDate: '',
+  });
 
   const [heroModalOpen, setHeroModalOpen] = useState(false);
   const [heroDraft, setHeroDraft] = useState({
@@ -411,11 +456,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trip));
+      localStorage.setItem(STORAGE_KEY_V3, JSON.stringify(store));
     } catch {
       showToast('저장 공간이 부족해 사진 크기를 줄여 주세요.');
     }
-  }, [trip]);
+  }, [store]);
 
   useEffect(() => {
     if (selectedDayId !== 'ALL' && !trip.days.some((d) => d.id === selectedDayId)) {
@@ -423,6 +468,7 @@ export default function App() {
     }
   }, [trip.days, selectedDayId]);
 
+  // Sync with Supabase (supports both multi-trip store & legacy single-trip payload)
   useEffect(() => {
     if (!sbCfg.url || !sbCfg.anonKey || !sbCfg.tripId) {
       supabaseRef.current = null;
@@ -434,6 +480,27 @@ export default function App() {
       supabaseRef.current = client;
 
       let active = true;
+      const applyRemote = (remoteData) => {
+        if (!remoteData) return;
+        if (Array.isArray(remoteData.trips) && remoteData.trips.length > 0) {
+          const trips = remoteData.trips.map(normalizeTrip);
+          setStore((prev) => ({
+            trips,
+            activeTripId: trips.some((t) => t.id === prev.activeTripId)
+              ? prev.activeTripId
+              : trips[0].id,
+            updatedAt: remoteData.updatedAt || new Date().toISOString(),
+          }));
+        } else if (Array.isArray(remoteData.days)) {
+          const single = normalizeTrip(remoteData);
+          setStore({
+            trips: [single],
+            activeTripId: single.id,
+            updatedAt: remoteData.updatedAt || new Date().toISOString(),
+          });
+        }
+      };
+
       (async () => {
         const { data, error } = await client
           .from('trips')
@@ -447,9 +514,7 @@ export default function App() {
           return;
         }
         setSbStatus('connected');
-        if (data?.data) {
-          setTrip(data.data);
-        }
+        if (data?.data) applyRemote(data.data);
       })();
 
       const channel = client
@@ -463,9 +528,7 @@ export default function App() {
             filter: `id=eq.${sbCfg.tripId}`,
           },
           (payload) => {
-            if (payload.new?.data) {
-              setTrip(payload.new.data);
-            }
+            if (payload.new?.data) applyRemote(payload.new.data);
           }
         )
         .subscribe();
@@ -479,21 +542,119 @@ export default function App() {
     }
   }, [sbCfg.url, sbCfg.anonKey, sbCfg.tripId]);
 
-  const updateTrip = (updater) => {
-    setTrip((prev) => {
+  const pushToSupabase = (nextStore) => {
+    if (supabaseRef.current && sbCfg.tripId && isOnline) {
+      supabaseRef.current
+        .from('trips')
+        .upsert({
+          id: sbCfg.tripId,
+          data: { trips: nextStore.trips, updatedAt: nextStore.updatedAt },
+          updated_at: nextStore.updatedAt,
+        })
+        .then(({ error }) => {
+          if (error) setSbStatus('error');
+          else setSbStatus('connected');
+        });
+    }
+  };
+
+  const updateStore = (updater, shouldSync = true) => {
+    setStore((prev) => {
       const nextBase = typeof updater === 'function' ? updater(prev) : updater;
       const next = { ...nextBase, updatedAt: new Date().toISOString() };
-      if (supabaseRef.current && sbCfg.tripId && isOnline) {
-        supabaseRef.current
-          .from('trips')
-          .upsert({ id: sbCfg.tripId, data: next, updated_at: next.updatedAt })
-          .then(({ error }) => {
-            if (error) setSbStatus('error');
-            else setSbStatus('connected');
-          });
-      }
+      if (shouldSync) pushToSupabase(next);
       return next;
     });
+  };
+
+  const updateTrip = (updater) => {
+    updateStore((prev) => {
+      const nextTrips = prev.trips.map((t) => {
+        if (t.id !== prev.activeTripId) return t;
+        const updated = typeof updater === 'function' ? updater(t) : updater;
+        return { ...updated, updatedAt: new Date().toISOString() };
+      });
+      return { ...prev, trips: nextTrips };
+    });
+  };
+
+  const focusCalendarOnDate = (dateStr) => {
+    if (!dateStr) return;
+    const d = new Date(dateStr + 'T00:00:00');
+    if (Number.isNaN(d.getTime())) return;
+    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
+    setSelectedCalDate(dateStr);
+  };
+
+  // Trip list handlers
+  const selectTrip = (tripId) => {
+    const target = store.trips.find((t) => t.id === tripId);
+    if (!target) return;
+    updateStore((prev) => ({ ...prev, activeTripId: tripId }), false);
+    setSelectedDayId('ALL');
+    const firstDate = target.startDate || target.days?.[0]?.date;
+    if (firstDate) focusCalendarOnDate(firstDate);
+    setTripListOpen(false);
+    showToast(`'${target.title}' 여행으로 이동했습니다.`);
+  };
+
+  const openCreateTripModal = () => {
+    setNewTripDraft({ title: '', subtitle: '', startDate: '', endDate: '' });
+    setNewTripModalOpen(true);
+  };
+
+  const createNewTrip = () => {
+    const title = newTripDraft.title.trim() || '새 여행 일정';
+    let days = [];
+    if (newTripDraft.startDate && newTripDraft.endDate) {
+      const generated = buildDaysFromRange(newTripDraft.startDate, newTripDraft.endDate, []);
+      if (!generated) {
+        showToast('도착일은 출발일과 같거나 이후여야 합니다.');
+        return;
+      }
+      days = generated;
+    }
+
+    const newTrip = {
+      id: uid(),
+      title,
+      subtitle: newTripDraft.subtitle.trim(),
+      coverImage: '',
+      startDate: newTripDraft.startDate,
+      endDate: newTripDraft.endDate,
+      days,
+      updatedAt: new Date().toISOString(),
+    };
+
+    updateStore((prev) => ({
+      ...prev,
+      trips: [newTrip, ...prev.trips],
+      activeTripId: newTrip.id,
+    }));
+
+    setSelectedDayId('ALL');
+    if (newTrip.startDate) focusCalendarOnDate(newTrip.startDate);
+    setNewTripModalOpen(false);
+    setTripListOpen(false);
+    showToast(`'${title}' 여행을 새로 추가했습니다.`);
+  };
+
+  const deleteTripById = (tripId, e) => {
+    e.stopPropagation();
+    if (store.trips.length <= 1) {
+      showToast('최소 1개의 여행은 남겨 두어야 합니다.');
+      return;
+    }
+    const target = store.trips.find((t) => t.id === tripId);
+    if (!window.confirm(`'${target?.title || '이 여행'}'의 모든 일정을 삭제할까요?`)) return;
+
+    updateStore((prev) => {
+      const remaining = prev.trips.filter((t) => t.id !== tripId);
+      const nextActiveId =
+        prev.activeTripId === tripId ? remaining[0].id : prev.activeTripId;
+      return { ...prev, trips: remaining, activeTripId: nextActiveId };
+    });
+    showToast('여행을 목록에서 삭제했습니다.');
   };
 
   const dayMapByDate = useMemo(() => {
@@ -528,14 +689,6 @@ export default function App() {
       const d = new Date(prev.year, prev.month + delta, 1);
       return { year: d.getFullYear(), month: d.getMonth() };
     });
-  };
-
-  const focusCalendarOnDate = (dateStr) => {
-    if (!dateStr) return;
-    const d = new Date(dateStr + 'T00:00:00');
-    if (Number.isNaN(d.getTime())) return;
-    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
-    setSelectedCalDate(dateStr);
   };
 
   const switchToCalendar = () => {
@@ -1030,32 +1183,45 @@ export default function App() {
         )}
 
         {/* Header */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-4 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                sbStatus === 'connected'
-                  ? 'bg-emerald-500'
-                  : sbStatus === 'error'
-                  ? 'bg-rose-500'
-                  : 'bg-slate-300'
-              }`}
-            />
-            <span>
-              {sbStatus === 'connected'
-                ? '실시간 공유 중'
-                : sbStatus === 'error'
-                ? '동기화 확인 필요'
-                : '기기 자동 저장'}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-4 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
+          <button
+            onClick={() => setTripListOpen(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1.5 shrink-0"
+          >
+            <Menu className="w-4 h-4" />
+            <span>여행 목록</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] leading-none">
+              {store.trips.length}
             </span>
-          </div>
+          </button>
+
           <div className="flex items-center gap-1.5">
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-slate-500 mr-1"
+              title={
+                sbStatus === 'connected'
+                  ? '실시간 공유 중'
+                  : sbStatus === 'error'
+                  ? '동기화 확인 필요'
+                  : '기기 자동 저장'
+              }
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  sbStatus === 'connected'
+                    ? 'bg-emerald-500'
+                    : sbStatus === 'error'
+                    ? 'bg-rose-500'
+                    : 'bg-slate-300'
+                }`}
+              />
+            </span>
             <button
               onClick={() => setBackupModalOpen(true)}
               className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
             >
               <Download className="w-3.5 h-3.5" />
-              비상용 백업
+              백업
             </button>
             <button
               onClick={() => setSettingsOpen(true)}
@@ -1259,7 +1425,6 @@ export default function App() {
         {viewMode === 'calendar' && (
           <main className="px-4 pt-3 space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-3.5">
-              {/* Month Header */}
               <div className="flex items-center justify-between mb-3">
                 <button
                   onClick={() => moveCalendarMonth(-1)}
@@ -1280,7 +1445,6 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Weekday Headers */}
               <div className="grid grid-cols-7 text-center mb-1">
                 {WEEKDAYS.map((w, i) => (
                   <div
@@ -1294,7 +1458,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Date Cells */}
               <div className="grid grid-cols-7 gap-1">
                 {calendarCells.map((cell, idx) => {
                   if (!cell) return <div key={`empty-${idx}`} className="h-14" />;
@@ -1355,7 +1518,6 @@ export default function App() {
                 })}
               </div>
 
-              {/* Legend */}
               <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 {CATEGORIES.slice(0, 4).map((cat) => (
                   <span
@@ -1369,7 +1531,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Selected Calendar Date Detail */}
             {selectedCalDate && (
               <section className="space-y-2.5">
                 {selectedCalEntry ? (
@@ -1452,6 +1613,174 @@ export default function App() {
           <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap">
             <Check className="w-3.5 h-3.5 text-emerald-400" />
             {toast}
+          </div>
+        )}
+
+        {/* Trip List Menu Modal / Sheet */}
+        {tripListOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-h-[88dvh] flex flex-col">
+              <div className="flex items-center justify-between mb-3 shrink-0">
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-indigo-600" />
+                  내 여행 목록 ({store.trips.length})
+                </h2>
+                <button
+                  onClick={() => setTripListOpen(false)}
+                  className="p-1 text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <button
+                onClick={openCreateTripModal}
+                className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 mb-3 shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                새 여행 추가하기
+              </button>
+
+              <div className="space-y-2.5 overflow-y-auto pr-0.5">
+                {store.trips.map((t) => {
+                  const isActive = t.id === store.activeTripId;
+                  const itemCount = countTripItems(t);
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => selectTrip(t.id)}
+                      className={`p-3 rounded-2xl border flex items-center gap-3 cursor-pointer transition-all ${
+                        isActive
+                          ? 'bg-indigo-50/80 border-indigo-400 shadow-sm'
+                          : 'bg-slate-50 border-slate-200 hover:border-indigo-200'
+                      }`}
+                    >
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-gradient-to-br from-indigo-500 to-violet-500 shrink-0 flex items-center justify-center">
+                        {t.coverImage ? (
+                          <img
+                            src={t.coverImage}
+                            alt={t.title}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Plane className="w-6 h-6 text-white/90" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-slate-900 truncate">
+                            {t.title || '제목 없는 여행'}
+                          </h3>
+                          {isActive && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-bold">
+                              선택됨
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          {t.startDate && t.endDate
+                            ? `${t.startDate} ~ ${t.endDate}`
+                            : '여행 기간 미설정'}
+                        </p>
+                        <p className="text-[11px] text-indigo-600 font-semibold mt-0.5">
+                          {t.days.length}일 · 일정 {itemCount}개
+                        </p>
+                      </div>
+                      {store.trips.length > 1 && (
+                        <button
+                          onClick={(e) => deleteTripById(t.id, e)}
+                          className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 shrink-0"
+                          aria-label="여행 삭제"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* New Trip Modal */}
+        {newTripModalOpen && (
+          <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold">새 여행 추가</h2>
+                <button
+                  onClick={() => setNewTripModalOpen(false)}
+                  className="p-1 text-slate-400"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    여행 제목
+                  </label>
+                  <input
+                    value={newTripDraft.title}
+                    onChange={(e) =>
+                      setNewTripDraft((p) => ({ ...p, title: e.target.value }))
+                    }
+                    placeholder="예: 오사카 3박 4일 먹방 여행"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    간단한 메모 / 부제 (선택)
+                  </label>
+                  <input
+                    value={newTripDraft.subtitle}
+                    onChange={(e) =>
+                      setNewTripDraft((p) => ({ ...p, subtitle: e.target.value }))
+                    }
+                    placeholder="예: 벚꽃 시즌 기념 여행"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3">
+                  <p className="text-xs font-semibold text-indigo-700 mb-2 flex items-center gap-1">
+                    <CalendarRange className="w-3.5 h-3.5" />
+                    여행 기간 (입력 시 날짜 자동 생성)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">출발일</label>
+                      <input
+                        type="date"
+                        value={newTripDraft.startDate}
+                        onChange={(e) =>
+                          setNewTripDraft((p) => ({ ...p, startDate: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">도착일</label>
+                      <input
+                        type="date"
+                        value={newTripDraft.endDate}
+                        onChange={(e) =>
+                          setNewTripDraft((p) => ({ ...p, endDate: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={createNewTrip}
+                  className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm mt-1"
+                >
+                  여행 생성하고 이동하기
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1687,7 +2016,8 @@ export default function App() {
                   >
                     {trip.days.map((d, i) => (
                       <option key={d.id} value={d.id}>
-                        Day {i + 1} {d.date ? `(${formatShortDate(d.date)})` : ''} {d.label ? `- ${d.label}` : ''}
+                        Day {i + 1} {d.date ? `(${formatShortDate(d.date)})` : ''}{' '}
+                        {d.label ? `- ${d.label}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1894,7 +2224,7 @@ export default function App() {
                   <Download className="w-5 h-5 text-indigo-600 shrink-0" />
                   <div>
                     <div className="text-sm font-bold text-slate-800">텍스트(.txt) 파일 다운로드</div>
-                    <div className="text-xs text-slate-500">전체 일정을 보기 좋게 저장합니다</div>
+                    <div className="text-xs text-slate-500">현재 여행 일정을 보기 좋게 저장합니다</div>
                   </div>
                 </button>
                 <button
@@ -1936,7 +2266,7 @@ export default function App() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 mb-3">
-                비워 두면 기기 내부(localStorage)에만 자동 저장됩니다. 두 사람이 같은 정보를 입력하면 실시간으로 동기화됩니다.
+                비워 두면 기기 내부(localStorage)에만 자동 저장됩니다. 두 사람이 같은 정보를 입력하면 모든 여행 목록이 실시간으로 동기화됩니다.
               </p>
               <div className="space-y-2.5">
                 <input
@@ -1954,7 +2284,7 @@ export default function App() {
                 <input
                   value={sbCfg.tripId}
                   onChange={(e) => setSbCfg((p) => ({ ...p, tripId: e.target.value.trim() }))}
-                  placeholder="공유 여행 ID (예: tokyo-2027)"
+                  placeholder="공유 그룹 ID (예: couple-trips)"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
                 />
                 <button
