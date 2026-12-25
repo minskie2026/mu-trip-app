@@ -1619,18 +1619,24 @@ export default function App() {
         <section className="px-4 pt-3 pb-2">
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="px-4 pt-3.5 pb-3 flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <h1 className="text-lg font-bold text-slate-900 leading-snug break-words">
-                  {trip.title || '우리의 여행 일정'}
-                </h1>
-                {trip.subtitle && (
-                  <p className="text-xs text-slate-500 mt-0.5 break-words">{trip.subtitle}</p>
-                )}
-                {trip.startDate && trip.endDate && (
-                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mt-2">
-                    <CalendarRange className="w-3 h-3" />
-                    {trip.startDate} ~ {trip.endDate}({trip.days.length}일)
-                  </p>
+              <div className="min-w-0 flex-1 text-center">
+  <h1 className="text-lg font-bold text-slate-900 leading-snug break-words">
+    {trip.title || '우리의 여행 일정'}
+  </h1>
+  {trip.subtitle && (
+    <p className="text-xs text-slate-500 mt-1 break-keep">{trip.subtitle}</p>
+  )}
+  {trip.startDate && trip.endDate && (
+    <div className="flex justify-center mt-2">
+      <p className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full whitespace-nowrap">
+        <CalendarRange className="w-3 h-3 shrink-0" />
+        <span>
+          {trip.startDate} ~ {trip.endDate} ({trip.days.length}일)
+        </span>
+      </p>
+    </div>
+  )}
+</div>
                 )}
               </div>
               <button
