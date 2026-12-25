@@ -10,6 +10,8 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   WifiOff,
   Download,
   Copy,
@@ -25,6 +27,8 @@ import {
   Hash,
   Cloud,
   CalendarRange,
+  CalendarDays,
+  List,
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
@@ -37,32 +41,39 @@ const CATEGORIES = [
     label: '항공/기차',
     icon: Plane,
     badgeClass: 'bg-sky-100 text-sky-700 border-sky-200',
+    dotClass: 'bg-sky-500',
   },
   {
     id: 'hotel',
     label: '숙소/체크인',
     icon: Hotel,
     badgeClass: 'bg-indigo-100 text-indigo-700 border-indigo-200',
+    dotClass: 'bg-indigo-500',
   },
   {
     id: 'reserved',
     label: '예약 장소',
     icon: CalendarCheck,
     badgeClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    dotClass: 'bg-emerald-500',
   },
   {
     id: 'place',
     label: '일반 방문/식당',
     icon: MapPin,
     badgeClass: 'bg-amber-100 text-amber-700 border-amber-200',
+    dotClass: 'bg-amber-500',
   },
   {
     id: 'other',
     label: '기타',
     icon: MoreHorizontal,
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    dotClass: 'bg-slate-500',
   },
 ];
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 const getCategoryMeta = (id) =>
   CATEGORIES.find((c) => c.id === id) || CATEGORIES[4];
@@ -78,8 +89,11 @@ const getDayOfWeek = (dateStr) => {
   if (!dateStr) return '';
   const d = new Date(dateStr + 'T00:00:00');
   if (Number.isNaN(d.getTime())) return '';
-  return ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+  return WEEKDAYS[d.getDay()];
 };
+
+const toDateKey = (year, monthIndex, day) =>
+  `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
 const uid = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -103,10 +117,7 @@ const buildDaysFromRange = (startStr, endStr, existingDays = []) => {
   const cursor = new Date(start);
   let count = 0;
   while (cursor <= end && count < 60) {
-    const yyyy = cursor.getFullYear();
-    const mm = String(cursor.getMonth() + 1).padStart(2, '0');
-    const dd = String(cursor.getDate()).padStart(2, '0');
-    const dateKey = `${yyyy}-${mm}-${dd}`;
+    const dateKey = toDateKey(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
     const prev = existingByDate.get(dateKey);
     nextDays.push(
       prev
@@ -315,8 +326,25 @@ const generateTripText = (trip) => {
 
 export default function App() {
   const [trip, setTrip] = useState(loadLocalTrip);
-  // 'ALL' shows all days stacked vertically; otherwise shows single selected day id
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
   const [selectedDayId, setSelectedDayId] = useState('ALL');
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const initial = loadLocalTrip();
+    const baseDateStr = initial.startDate || initial.days[0]?.date;
+    if (baseDateStr) {
+      const d = new Date(baseDateStr + 'T00:00:00');
+      if (!Number.isNaN(d.getTime())) {
+        return { year: d.getFullYear(), month: d.getMonth() };
+      }
+    }
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const [selectedCalDate, setSelectedCalDate] = useState(() => {
+    const initial = loadLocalTrip();
+    return initial.startDate || initial.days[0]?.date || '';
+  });
+
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -468,10 +496,59 @@ export default function App() {
     });
   };
 
+  const dayMapByDate = useMemo(() => {
+    const map = new Map();
+    trip.days.forEach((d, idx) => {
+      if (d.date) map.set(d.date, { day: d, index: idx });
+    });
+    return map;
+  }, [trip.days]);
+
   const visibleDays = useMemo(() => {
     if (selectedDayId === 'ALL') return trip.days;
     return trip.days.filter((d) => d.id === selectedDayId);
   }, [trip.days, selectedDayId]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = calendarMonth;
+    const firstDayWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDayWeekday; i += 1) {
+      cells.push(null);
+    }
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      cells.push({ day, dateKey: toDateKey(year, month, day) });
+    }
+    return cells;
+  }, [calendarMonth]);
+
+  const moveCalendarMonth = (delta) => {
+    setCalendarMonth((prev) => {
+      const d = new Date(prev.year, prev.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+  };
+
+  const focusCalendarOnDate = (dateStr) => {
+    if (!dateStr) return;
+    const d = new Date(dateStr + 'T00:00:00');
+    if (Number.isNaN(d.getTime())) return;
+    setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
+    setSelectedCalDate(dateStr);
+  };
+
+  const switchToCalendar = () => {
+    setViewMode('calendar');
+    const target =
+      (selectedDayId !== 'ALL'
+        ? trip.days.find((d) => d.id === selectedDayId)?.date
+        : '') ||
+      selectedCalDate ||
+      trip.startDate ||
+      trip.days[0]?.date;
+    if (target) focusCalendarOnDate(target);
+  };
 
   // Hero handlers
   const openHeroModal = () => {
@@ -515,11 +592,12 @@ export default function App() {
       days: generatedDays ?? prev.days,
     }));
 
+    if (heroDraft.startDate) focusCalendarOnDate(heroDraft.startDate);
     setSelectedDayId('ALL');
     setHeroModalOpen(false);
     showToast(
       generatedDays
-        ? `저장 완료! ${generatedDays.length}일 일정이 아래로 생성되었습니다.`
+        ? `저장 완료! ${generatedDays.length}일 일정이 생성되었습니다.`
         : '여행 정보를 저장했습니다.'
     );
   };
@@ -549,20 +627,23 @@ export default function App() {
       endDate: rangeDraft.endDate,
       days: generated,
     }));
+    focusCalendarOnDate(rangeDraft.startDate);
     setSelectedDayId('ALL');
     setRangeModalOpen(false);
     showToast(`${generated.length}일 일정이 한 번에 생성되었습니다.`);
   };
 
   // Day handlers
-  const openAddDay = () => {
-    const lastDay = trip.days[trip.days.length - 1];
-    let nextDate = '';
-    if (lastDay?.date) {
-      const d = new Date(lastDay.date + 'T00:00:00');
-      if (!Number.isNaN(d.getTime())) {
-        d.setDate(d.getDate() + 1);
-        nextDate = d.toISOString().slice(0, 10);
+  const openAddDay = (prefillDate = '') => {
+    let nextDate = prefillDate;
+    if (!nextDate) {
+      const lastDay = trip.days[trip.days.length - 1];
+      if (lastDay?.date) {
+        const d = new Date(lastDay.date + 'T00:00:00');
+        if (!Number.isNaN(d.getTime())) {
+          d.setDate(d.getDate() + 1);
+          nextDate = toDateKey(d.getFullYear(), d.getMonth(), d.getDate());
+        }
       }
     }
     setEditingDayId(null);
@@ -594,7 +675,13 @@ export default function App() {
         label: dayDraft.label.trim(),
         items: [],
       };
-      updateTrip((prev) => ({ ...prev, days: [...prev.days, newDay] }));
+      updateTrip((prev) => {
+        const merged = [...prev.days, newDay].sort((a, b) =>
+          (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99')
+        );
+        return { ...prev, days: merged };
+      });
+      if (dayDraft.date) setSelectedCalDate(dayDraft.date);
       showToast('새 날짜를 추가했습니다.');
     }
     setDayModalOpen(false);
@@ -617,8 +704,12 @@ export default function App() {
       openRangeModal();
       return;
     }
+    const calDayId =
+      viewMode === 'calendar' && selectedCalDate
+        ? dayMapByDate.get(selectedCalDate)?.day?.id
+        : '';
     const defaultDayId =
-      dayIdArg || (selectedDayId !== 'ALL' ? selectedDayId : trip.days[0].id);
+      dayIdArg || calDayId || (selectedDayId !== 'ALL' ? selectedDayId : trip.days[0].id);
     setTargetDayId(defaultDayId);
     setEditingItemId(null);
     setItemDraft({
@@ -733,6 +824,107 @@ export default function App() {
     setExpandedMemos((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const renderItemCard = (dayId, item) => {
+    const cat = getCategoryMeta(item.type);
+    const Icon = cat.icon;
+    const isMemoOpen = Boolean(expandedMemos[item.id]);
+    const hasMemo = Boolean(item.memo && item.memo.trim());
+    return (
+      <article
+        key={item.id}
+        className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cat.badgeClass}`}
+            >
+              <Icon className="w-3 h-3" />
+              {cat.label}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600">
+              <Clock className="w-3 h-3 text-slate-400" />
+              {item.type === 'transport'
+                ? `${item.startTime || '--:--'} → ${item.endTime || '--:--'}`
+                : item.time || '--:--'}
+            </span>
+            {item.type !== 'transport' && item.isReserved && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                예약완료
+              </span>
+            )}
+          </div>
+          <button
+            onClick={() => openEditItem(dayId, item)}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+            aria-label="일정 수정"
+          >
+            <Edit3 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <h3 className="text-[15px] font-bold text-slate-900 mt-2 leading-snug">
+          {item.placeName}
+        </h3>
+
+        {(item.flightNumber || item.bookingCode) && (
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            {item.flightNumber && (
+              <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-medium">
+                편명: {item.flightNumber}
+              </span>
+            )}
+            {item.bookingCode && (
+              <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-mono font-semibold inline-flex items-center gap-1">
+                <Hash className="w-3 h-3 text-slate-400" />
+                {item.bookingCode}
+              </span>
+            )}
+          </div>
+        )}
+
+        {hasMemo && (
+          <div className="mt-2.5 bg-slate-50 rounded-xl px-3 py-2">
+            <button
+              onClick={() => toggleMemo(item.id)}
+              className="w-full flex items-center justify-between text-left text-xs text-slate-600 font-medium"
+            >
+              <span className="flex items-center gap-1.5 truncate pr-2">
+                <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className={isMemoOpen ? 'font-semibold text-slate-700' : 'truncate'}>
+                  {isMemoOpen ? '메모 접기' : item.memo}
+                </span>
+              </span>
+              {isMemoOpen ? (
+                <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </button>
+            {isMemoOpen && (
+              <p className="text-xs text-slate-700 whitespace-pre-wrap mt-2 leading-relaxed border-t border-slate-200/70 pt-2">
+                {item.memo}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-end">
+          <a
+            href={buildGoogleMapsUrl(item)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            구글맵 보기
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </article>
+    );
+  };
+
   if (printMode) {
     return (
       <div className="min-h-screen bg-white text-slate-900 p-6 max-w-2xl mx-auto">
@@ -820,6 +1012,8 @@ export default function App() {
     );
   }
 
+  const selectedCalEntry = selectedCalDate ? dayMapByDate.get(selectedCalDate) : null;
+
   return (
     <div className="min-h-[100dvh] bg-slate-100 flex justify-center">
       <div className="w-full max-w-[430px] min-h-[100dvh] bg-slate-50 text-slate-900 relative shadow-md pb-[calc(6rem+env(safe-area-inset-bottom))]">
@@ -828,7 +1022,6 @@ export default function App() {
           .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         `}</style>
 
-        {/* Offline Banner */}
         {!isOnline && (
           <div className="sticky top-0 z-40 bg-amber-500 text-white text-xs font-semibold px-4 py-1.5 flex items-center justify-center gap-1.5">
             <WifiOff className="w-3.5 h-3.5" />
@@ -836,7 +1029,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Sticky Top Header */}
+        {/* Header */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-4 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <span
@@ -921,218 +1114,327 @@ export default function App() {
           </div>
         </section>
 
-        {/* Horizontal Date Tabs */}
-        <nav className="sticky top-[52px] z-20 bg-slate-50/95 backdrop-blur px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70">
-          <button
-            onClick={() => setSelectedDayId('ALL')}
-            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              selectedDayId === 'ALL'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                : 'bg-white text-slate-600 border-slate-200'
-            }`}
-          >
-            전체 보기
-          </button>
-          {trip.days.map((day, idx) => {
-            const active = day.id === selectedDayId;
-            return (
+        {/* View Mode Toggle: 날짜별 보기 | 전체 캘린더 */}
+        <div className="px-4 pt-2 pb-1">
+          <div className="grid grid-cols-2 gap-1 bg-slate-200/70 p-1 rounded-xl">
+            <button
+              onClick={() => setViewMode('list')}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'list'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-600'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              날짜별 보기
+            </button>
+            <button
+              onClick={switchToCalendar}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-600'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              전체 캘린더
+            </button>
+          </div>
+        </div>
+
+        {/* LIST VIEW */}
+        {viewMode === 'list' && (
+          <>
+            <nav className="sticky top-[52px] z-20 bg-slate-50/95 backdrop-blur px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70">
               <button
-                key={day.id}
-                onClick={() => setSelectedDayId(day.id)}
-                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
-                  active
+                onClick={() => setSelectedDayId('ALL')}
+                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+                  selectedDayId === 'ALL'
                     ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                     : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
-                Day {idx + 1}
-                {day.date ? ` - ${formatShortDate(day.date)}` : ''}
+                전체
               </button>
-            );
-          })}
-          <button
-            onClick={openRangeModal}
-            className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
-          >
-            <CalendarRange className="w-3.5 h-3.5" />
-            기간 설정
-          </button>
-          <button
-            onClick={openAddDay}
-            className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-dashed border-slate-300 flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            하루 추가
-          </button>
-        </nav>
-
-        {/* Main Content: Days Stacked Vertically */}
-        <main className="px-4 pt-4 space-y-6">
-          {trip.days.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-7 text-center">
-              <p className="text-sm font-semibold text-slate-700 mb-1">
-                아직 생성된 날짜가 없습니다
-              </p>
-              <p className="text-xs text-slate-400 mb-4">
-                여행 기간을 한 번에 입력하면 모든 날짜가 아래로 쭉 생성됩니다.
-              </p>
+              {trip.days.map((day, idx) => {
+                const active = day.id === selectedDayId;
+                return (
+                  <button
+                    key={day.id}
+                    onClick={() => setSelectedDayId(day.id)}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    Day {idx + 1}
+                    {day.date ? ` - ${formatShortDate(day.date)}` : ''}
+                  </button>
+                );
+              })}
               <button
                 onClick={openRangeModal}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
               >
-                <CalendarRange className="w-4 h-4" />
-                여행 기간 한 번에 넣기
+                <CalendarRange className="w-3.5 h-3.5" />
+                기간 설정
               </button>
-            </div>
-          ) : (
-            visibleDays.map((day) => {
-              const dayIndex = trip.days.findIndex((d) => d.id === day.id);
-              const items = sortItemsByTime(day.items || []);
-              return (
-                <section key={day.id} className="space-y-2.5">
-                  <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90">
-                    <button
-                      onClick={() => openEditDay(day)}
-                      className="text-left min-w-0 flex-1"
-                    >
-                      <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                        <span className="text-indigo-600">Day {dayIndex + 1}</span>
-                        {day.date && (
-                          <span className="text-slate-700">
-                            {formatShortDate(day.date)} ({getDayOfWeek(day.date)})
-                          </span>
-                        )}
+              <button
+                onClick={() => openAddDay()}
+                className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-dashed border-slate-300 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                하루 추가
+              </button>
+            </nav>
+
+            <main className="px-4 pt-4 space-y-6">
+              {trip.days.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-7 text-center">
+                  <p className="text-sm font-semibold text-slate-700 mb-1">
+                    아직 생성된 날짜가 없습니다
+                  </p>
+                  <p className="text-xs text-slate-400 mb-4">
+                    여행 기간을 한 번에 입력하면 모든 날짜가 아래로 쭉 생성됩니다.
+                  </p>
+                  <button
+                    onClick={openRangeModal}
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <CalendarRange className="w-4 h-4" />
+                    여행 기간 한 번에 넣기
+                  </button>
+                </div>
+              ) : (
+                visibleDays.map((day) => {
+                  const dayIndex = trip.days.findIndex((d) => d.id === day.id);
+                  const items = sortItemsByTime(day.items || []);
+                  return (
+                    <section key={day.id} className="space-y-2.5">
+                      <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90">
+                        <button
+                          onClick={() => openEditDay(day)}
+                          className="text-left min-w-0 flex-1"
+                        >
+                          <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                            <span className="text-indigo-600">Day {dayIndex + 1}</span>
+                            {day.date && (
+                              <span className="text-slate-700">
+                                {formatShortDate(day.date)} ({getDayOfWeek(day.date)})
+                              </span>
+                            )}
+                          </div>
+                          {day.label && (
+                            <p className="text-xs text-slate-500 truncate mt-0.5">{day.label}</p>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => openAddItem(day.id)}
+                          className="shrink-0 ml-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          추가
+                        </button>
                       </div>
-                      {day.label && (
-                        <p className="text-xs text-slate-500 truncate mt-0.5">{day.label}</p>
+
+                      {items.length === 0 ? (
+                        <div className="bg-white/70 rounded-2xl border border-dashed border-slate-200 py-5 px-4 text-center text-xs text-slate-400">
+                          등록된 일정이 없습니다. 우측 상단 <strong>+ 추가</strong>를 눌러 채워 보세요.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {items.map((item) => renderItemCard(day.id, item))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })
+              )}
+            </main>
+          </>
+        )}
+
+        {/* CALENDAR VIEW */}
+        {viewMode === 'calendar' && (
+          <main className="px-4 pt-3 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-3.5">
+              {/* Month Header */}
+              <div className="flex items-center justify-between mb-3">
+                <button
+                  onClick={() => moveCalendarMonth(-1)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  aria-label="이전 달"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <div className="text-sm font-bold text-slate-900">
+                  {calendarMonth.year}년 {calendarMonth.month + 1}월
+                </div>
+                <button
+                  onClick={() => moveCalendarMonth(1)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  aria-label="다음 달"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Weekday Headers */}
+              <div className="grid grid-cols-7 text-center mb-1">
+                {WEEKDAYS.map((w, i) => (
+                  <div
+                    key={w}
+                    className={`text-[11px] font-semibold py-1 ${
+                      i === 0 ? 'text-rose-500' : i === 6 ? 'text-blue-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              {/* Date Cells */}
+              <div className="grid grid-cols-7 gap-1">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) return <div key={`empty-${idx}`} className="h-14" />;
+                  const entry = dayMapByDate.get(cell.dateKey);
+                  const isSelected = selectedCalDate === cell.dateKey;
+                  const weekday = idx % 7;
+                  const items = entry ? entry.day.items || [] : [];
+                  const uniqueTypes = [...new Set(items.map((it) => it.type))].slice(0, 3);
+
+                  return (
+                    <button
+                      key={cell.dateKey}
+                      onClick={() => setSelectedCalDate(cell.dateKey)}
+                      className={`h-14 rounded-xl flex flex-col items-center justify-start pt-1.5 px-0.5 transition-all border ${
+                        isSelected
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : entry
+                          ? 'bg-indigo-50/80 text-slate-900 border-indigo-200'
+                          : 'bg-white text-slate-600 border-transparent hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className={`text-xs font-bold leading-none ${
+                          isSelected
+                            ? 'text-white'
+                            : weekday === 0
+                            ? 'text-rose-500'
+                            : weekday === 6
+                            ? 'text-blue-600'
+                            : 'text-slate-800'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      {entry && (
+                        <span
+                          className={`text-[9px] font-bold mt-0.5 leading-none ${
+                            isSelected ? 'text-indigo-100' : 'text-indigo-600'
+                          }`}
+                        >
+                          D{entry.index + 1}
+                        </span>
+                      )}
+                      {uniqueTypes.length > 0 && (
+                        <div className="flex items-center gap-0.5 mt-1">
+                          {uniqueTypes.map((t) => (
+                            <span
+                              key={t}
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isSelected ? 'bg-white' : getCategoryMeta(t).dotClass
+                              }`}
+                            />
+                          ))}
+                        </div>
                       )}
                     </button>
+                  );
+                })}
+              </div>
+
+              {/* Legend */}
+              <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                {CATEGORIES.slice(0, 4).map((cat) => (
+                  <span
+                    key={cat.id}
+                    className="inline-flex items-center gap-1 text-[10px] text-slate-500"
+                  >
+                    <span className={`w-2 h-2 rounded-full ${cat.dotClass}`} />
+                    {cat.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Selected Calendar Date Detail */}
+            {selectedCalDate && (
+              <section className="space-y-2.5">
+                {selectedCalEntry ? (
+                  <>
+                    <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90">
+                      <button
+                        onClick={() => openEditDay(selectedCalEntry.day)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                          <span className="text-indigo-600">
+                            Day {selectedCalEntry.index + 1}
+                          </span>
+                          <span>
+                            {formatShortDate(selectedCalDate)} ({getDayOfWeek(selectedCalDate)})
+                          </span>
+                        </div>
+                        {selectedCalEntry.day.label && (
+                          <p className="text-xs text-slate-500 truncate mt-0.5">
+                            {selectedCalEntry.day.label}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => openAddItem(selectedCalEntry.day.id)}
+                        className="shrink-0 ml-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        추가
+                      </button>
+                    </div>
+
+                    {(selectedCalEntry.day.items || []).length === 0 ? (
+                      <div className="bg-white/70 rounded-2xl border border-dashed border-slate-200 py-5 px-4 text-center text-xs text-slate-400">
+                        이 날짜에 등록된 일정이 없습니다.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {sortItemsByTime(selectedCalEntry.day.items || []).map((item) =>
+                          renderItemCard(selectedCalEntry.day.id, item)
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-5 text-center">
+                    <p className="text-xs font-semibold text-slate-700 mb-1">
+                      {formatShortDate(selectedCalDate)} ({getDayOfWeek(selectedCalDate)})
+                    </p>
+                    <p className="text-xs text-slate-400 mb-3">
+                      아직 여행 일정에 포함되지 않은 날짜입니다.
+                    </p>
                     <button
-                      onClick={() => openAddItem(day.id)}
-                      className="shrink-0 ml-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                      onClick={() => openAddDay(selectedCalDate)}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      추가
+                      이 날짜를 일정에 추가하기
                     </button>
                   </div>
-
-                  {items.length === 0 ? (
-                    <div className="bg-white/70 rounded-2xl border border-dashed border-slate-200 py-5 px-4 text-center text-xs text-slate-400">
-                      등록된 일정이 없습니다. 우측 상단 <strong>+ 추가</strong>를 눌러 채워 보세요.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {items.map((item) => {
-                        const cat = getCategoryMeta(item.type);
-                        const Icon = cat.icon;
-                        const isMemoOpen = Boolean(expandedMemos[item.id]);
-                        const hasMemo = Boolean(item.memo && item.memo.trim());
-                        return (
-                          <article
-                            key={item.id}
-                            className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cat.badgeClass}`}
-                                >
-                                  <Icon className="w-3 h-3" />
-                                  {cat.label}
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600">
-                                  <Clock className="w-3 h-3 text-slate-400" />
-                                  {item.type === 'transport'
-                                    ? `${item.startTime || '--:--'} → ${item.endTime || '--:--'}`
-                                    : item.time || '--:--'}
-                                </span>
-                                {item.type !== 'transport' && item.isReserved && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    예약완료
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                onClick={() => openEditItem(day.id, item)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
-                                aria-label="일정 수정"
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                            </div>
-
-                            <h3 className="text-[15px] font-bold text-slate-900 mt-2 leading-snug">
-                              {item.placeName}
-                            </h3>
-
-                            {(item.flightNumber || item.bookingCode) && (
-                              <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                                {item.flightNumber && (
-                                  <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-medium">
-                                    편명: {item.flightNumber}
-                                  </span>
-                                )}
-                                {item.bookingCode && (
-                                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-mono font-semibold inline-flex items-center gap-1">
-                                    <Hash className="w-3 h-3 text-slate-400" />
-                                    {item.bookingCode}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {hasMemo && (
-                              <div className="mt-2.5 bg-slate-50 rounded-xl px-3 py-2">
-                                <button
-                                  onClick={() => toggleMemo(item.id)}
-                                  className="w-full flex items-center justify-between text-left text-xs text-slate-600 font-medium"
-                                >
-                                  <span className="flex items-center gap-1.5 truncate pr-2">
-                                    <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                    <span
-                                      className={
-                                        isMemoOpen ? 'font-semibold text-slate-700' : 'truncate'
-                                      }
-                                    >
-                                      {isMemoOpen ? '메모 접기' : item.memo}
-                                    </span>
-                                  </span>
-                                  {isMemoOpen ? (
-                                    <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                                  ) : (
-                                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                                  )}
-                                </button>
-                                {isMemoOpen && (
-                                  <p className="text-xs text-slate-700 whitespace-pre-wrap mt-2 leading-relaxed border-t border-slate-200/70 pt-2">
-                                    {item.memo}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="mt-3 flex items-center justify-end">
-                              <a
-                                href={buildGoogleMapsUrl(item)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold"
-                              >
-                                <MapPin className="w-3.5 h-3.5" />
-                                구글맵 보기
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              );
-            })
-          )}
-        </main>
+                )}
+              </section>
+            )}
+          </main>
+        )}
 
         {/* Fixed Bottom Floating Add Button */}
         <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-4 z-20 pointer-events-none">
@@ -1271,7 +1573,7 @@ export default function App() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 mb-4">
-                출발일과 도착일을 선택하면 Day 1부터 마지막 날까지 아래로 쭉 생성됩니다. 기존 날짜의 일정은 그대로 유지됩니다.
+                출발일과 도착일을 선택하면 Day 1부터 마지막 날까지 한 번에 생성됩니다. 기존 날짜의 일정은 그대로 유지됩니다.
               </p>
               <div className="grid grid-cols-2 gap-3 mb-4">
                 <div>
