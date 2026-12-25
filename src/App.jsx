@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
-const STORAGE_KEY = 'couple_trip_planner_v1';
+const STORAGE_KEY = 'couple_trip_planner_v2';
 const SUPABASE_CFG_KEY = 'couple_trip_supabase_cfg_v1';
 
 const CATEGORIES = [
@@ -37,35 +37,30 @@ const CATEGORIES = [
     label: '항공/기차',
     icon: Plane,
     badgeClass: 'bg-sky-100 text-sky-700 border-sky-200',
-    dotClass: 'bg-sky-500',
   },
   {
     id: 'hotel',
     label: '숙소/체크인',
     icon: Hotel,
     badgeClass: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-    dotClass: 'bg-indigo-500',
   },
   {
     id: 'reserved',
     label: '예약 장소',
     icon: CalendarCheck,
     badgeClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-    dotClass: 'bg-emerald-500',
   },
   {
     id: 'place',
     label: '일반 방문/식당',
     icon: MapPin,
     badgeClass: 'bg-amber-100 text-amber-700 border-amber-200',
-    dotClass: 'bg-amber-500',
   },
   {
     id: 'other',
     label: '기타',
     icon: MoreHorizontal,
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
-    dotClass: 'bg-slate-500',
   },
 ];
 
@@ -129,32 +124,117 @@ const buildDaysFromRange = (startStr, endStr, existingDays = []) => {
   return nextDays;
 };
 
-const makeInitialTrip = () => ({
-  title: '우리의 여행 일정',
-  subtitle: '여기를 눌러 제목과 대표 사진을 설정하세요',
+const makeMockTrip = () => ({
+  title: '도쿄 2박 3일 커플 여행',
+  subtitle: '예시 일정입니다. 편집 버튼으로 자유롭게 수정하세요.',
   coverImage: '',
-  startDate: '',
-  endDate: '',
-  days: [],
+  startDate: '2027-01-17',
+  endDate: '2027-01-19',
+  days: [
+    {
+      id: 'day-1',
+      date: '2027-01-17',
+      label: '출국 & 시부야 야경',
+      items: [
+        {
+          id: 'item-1',
+          type: 'transport',
+          startTime: '09:30',
+          endTime: '12:00',
+          placeName: '인천공항 T1 → 나리타공항 T1',
+          flightNumber: 'KE703',
+          bookingCode: 'ABC123',
+          isReserved: true,
+          mapUrl: '',
+          memo: '출발 2시간 30분 전 공항 도착 권장. 보조배터리는 기내 수하물로 챙기기!',
+        },
+        {
+          id: 'item-2',
+          type: 'hotel',
+          time: '15:00',
+          placeName: '신주쿠 그레이스리 호텔',
+          bookingCode: 'HTL-9988',
+          isReserved: true,
+          mapUrl: '',
+          memo: '체크인 시 여권 2매 제시. 짐 보관 가능.',
+        },
+        {
+          id: 'item-3',
+          type: 'reserved',
+          time: '17:30',
+          placeName: '시부야 스카이 전망대',
+          bookingCode: 'SKY-4421',
+          isReserved: true,
+          mapUrl: '',
+          memo: '일몰 시간 예약 완료. QR 코드 미리 캡처해 두기.',
+        },
+      ],
+    },
+    {
+      id: 'day-2',
+      date: '2027-01-18',
+      label: '아사쿠사 & 긴자 쇼핑',
+      items: [
+        {
+          id: 'item-4',
+          type: 'place',
+          time: '10:30',
+          placeName: '아사쿠사 센소지',
+          isReserved: false,
+          mapUrl: '',
+          memo: '오전 일찍 가면 한적하게 사진 찍기 좋음.',
+        },
+        {
+          id: 'item-5',
+          type: 'place',
+          time: '13:00',
+          placeName: '긴자 카츠미도리 스시',
+          isReserved: false,
+          mapUrl: '',
+          memo: '웨이팅이 있을 수 있으니 도착하자마자 번호표 뽑기.',
+        },
+      ],
+    },
+    {
+      id: 'day-3',
+      date: '2027-01-19',
+      label: '귀국 날',
+      items: [
+        {
+          id: 'item-6',
+          type: 'transport',
+          startTime: '14:00',
+          endTime: '16:40',
+          placeName: '나리타공항 T1 → 인천공항 T1',
+          flightNumber: 'KE704',
+          bookingCode: 'ABC123',
+          isReserved: true,
+          mapUrl: '',
+          memo: '면세점 쇼핑 시간 포함해 11시 반까지는 공항 도착하기.',
+        },
+      ],
+    },
+  ],
   updatedAt: new Date().toISOString(),
 });
 
 const loadLocalTrip = () => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return makeInitialTrip();
+    if (!raw) return makeMockTrip();
     const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.days)) return makeMockTrip();
     return {
       title: parsed.title ?? '우리의 여행 일정',
       subtitle: parsed.subtitle ?? '',
       coverImage: parsed.coverImage ?? '',
       startDate: parsed.startDate ?? '',
       endDate: parsed.endDate ?? '',
-      days: Array.isArray(parsed.days) ? parsed.days : [],
+      days: parsed.days,
       updatedAt: parsed.updatedAt ?? new Date().toISOString(),
     };
   } catch {
-    return makeInitialTrip();
+    return makeMockTrip();
   }
 };
 
@@ -215,7 +295,7 @@ const generateTripText = (trip) => {
         item.type === 'transport'
           ? `${item.startTime || '--:--'} → ${item.endTime || '--:--'}`
           : item.time || '--:--';
-      lines.push(`• ${timeLabel} [${cat.label}] ${item.placeName || item.title || ''}`);
+      lines.push(`• ${timeLabel} [${cat.label}] ${item.placeName || ''}`);
       if (item.type === 'transport') {
         if (item.flightNumber) lines.push(`  - 편명/열차: ${item.flightNumber}`);
         if (item.bookingCode) lines.push(`  - 예약번호: ${item.bookingCode}`);
@@ -235,17 +315,14 @@ const generateTripText = (trip) => {
 
 export default function App() {
   const [trip, setTrip] = useState(loadLocalTrip);
-  const [selectedDayId, setSelectedDayId] = useState(() => {
-    const initial = loadLocalTrip();
-    return initial.days[0]?.id || null;
-  });
+  // 'ALL' shows all days stacked vertically; otherwise shows single selected day id
+  const [selectedDayId, setSelectedDayId] = useState('ALL');
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [expandedMemos, setExpandedMemos] = useState({});
   const [toast, setToast] = useState('');
 
-  // Modals
   const [heroModalOpen, setHeroModalOpen] = useState(false);
   const [heroDraft, setHeroDraft] = useState({
     title: '',
@@ -264,6 +341,7 @@ export default function App() {
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState(null);
+  const [targetDayId, setTargetDayId] = useState('');
   const [itemDraft, setItemDraft] = useState({
     type: 'place',
     time: '10:00',
@@ -312,12 +390,8 @@ export default function App() {
   }, [trip]);
 
   useEffect(() => {
-    if (!trip.days.length) {
-      setSelectedDayId(null);
-      return;
-    }
-    if (!trip.days.some((d) => d.id === selectedDayId)) {
-      setSelectedDayId(trip.days[0].id);
+    if (selectedDayId !== 'ALL' && !trip.days.some((d) => d.id === selectedDayId)) {
+      setSelectedDayId('ALL');
     }
   }, [trip.days, selectedDayId]);
 
@@ -394,20 +468,10 @@ export default function App() {
     });
   };
 
-  const selectedDay = useMemo(
-    () => trip.days.find((d) => d.id === selectedDayId) || null,
-    [trip.days, selectedDayId]
-  );
-
-  const selectedDayIndex = useMemo(
-    () => trip.days.findIndex((d) => d.id === selectedDayId),
-    [trip.days, selectedDayId]
-  );
-
-  const sortedItems = useMemo(
-    () => sortItemsByTime(selectedDay?.items || []),
-    [selectedDay]
-  );
+  const visibleDays = useMemo(() => {
+    if (selectedDayId === 'ALL') return trip.days;
+    return trip.days.filter((d) => d.id === selectedDayId);
+  }, [trip.days, selectedDayId]);
 
   // Hero handlers
   const openHeroModal = () => {
@@ -451,13 +515,13 @@ export default function App() {
       days: generatedDays ?? prev.days,
     }));
 
-    if (generatedDays && generatedDays.length > 0) {
-      setSelectedDayId(generatedDays[0].id);
-      showToast(`저장 완료! ${generatedDays.length}일 일정이 생성되었습니다.`);
-    } else {
-      showToast('여행 정보를 저장했습니다.');
-    }
+    setSelectedDayId('ALL');
     setHeroModalOpen(false);
+    showToast(
+      generatedDays
+        ? `저장 완료! ${generatedDays.length}일 일정이 아래로 생성되었습니다.`
+        : '여행 정보를 저장했습니다.'
+    );
   };
 
   // Range modal handlers
@@ -485,7 +549,7 @@ export default function App() {
       endDate: rangeDraft.endDate,
       days: generated,
     }));
-    setSelectedDayId(generated[0]?.id || null);
+    setSelectedDayId('ALL');
     setRangeModalOpen(false);
     showToast(`${generated.length}일 일정이 한 번에 생성되었습니다.`);
   };
@@ -531,7 +595,6 @@ export default function App() {
         items: [],
       };
       updateTrip((prev) => ({ ...prev, days: [...prev.days, newDay] }));
-      setSelectedDayId(newDay.id);
       showToast('새 날짜를 추가했습니다.');
     }
     setDayModalOpen(false);
@@ -549,11 +612,14 @@ export default function App() {
   };
 
   // Item handlers
-  const openAddItem = () => {
-    if (!selectedDay) {
+  const openAddItem = (dayIdArg) => {
+    if (!trip.days.length) {
       openRangeModal();
       return;
     }
+    const defaultDayId =
+      dayIdArg || (selectedDayId !== 'ALL' ? selectedDayId : trip.days[0].id);
+    setTargetDayId(defaultDayId);
     setEditingItemId(null);
     setItemDraft({
       type: 'place',
@@ -570,7 +636,8 @@ export default function App() {
     setItemModalOpen(true);
   };
 
-  const openEditItem = (item) => {
+  const openEditItem = (dayId, item) => {
+    setTargetDayId(dayId);
     setEditingItemId(item.id);
     setItemDraft({
       type: item.type || 'place',
@@ -603,11 +670,9 @@ export default function App() {
     updateTrip((prev) => ({
       ...prev,
       days: prev.days.map((d) => {
-        if (d.id !== selectedDayId) return d;
-        const nextItems = editingItemId
-          ? (d.items || []).map((it) => (it.id === editingItemId ? payload : it))
-          : [...(d.items || []), payload];
-        return { ...d, items: sortItemsByTime(nextItems) };
+        const filtered = (d.items || []).filter((it) => it.id !== payload.id);
+        if (d.id !== targetDayId) return { ...d, items: filtered };
+        return { ...d, items: sortItemsByTime([...filtered, payload]) };
       }),
     }));
     setItemModalOpen(false);
@@ -619,11 +684,10 @@ export default function App() {
     if (!window.confirm('이 일정을 삭제할까요?')) return;
     updateTrip((prev) => ({
       ...prev,
-      days: prev.days.map((d) =>
-        d.id === selectedDayId
-          ? { ...d, items: (d.items || []).filter((it) => it.id !== editingItemId) }
-          : d
-      ),
+      days: prev.days.map((d) => ({
+        ...d,
+        items: (d.items || []).filter((it) => it.id !== editingItemId),
+      })),
     }));
     setItemModalOpen(false);
     showToast('일정을 삭제했습니다.');
@@ -702,218 +766,216 @@ export default function App() {
           </p>
         )}
 
-        {trip.days.length === 0 ? (
-          <p className="text-slate-400 text-sm">등록된 일정이 없습니다.</p>
-        ) : (
-          trip.days.map((day, idx) => (
-            <section key={day.id} className="mb-7 break-inside-avoid">
-              <h2 className="text-base font-bold text-indigo-700 border-b-2 border-indigo-100 pb-1.5 mb-3">
-                Day {idx + 1}
-                {day.date ? ` · ${formatShortDate(day.date)} (${getDayOfWeek(day.date)})` : ''}
-                {day.label ? ` — ${day.label}` : ''}
-              </h2>
-              <table className="w-full text-sm border-collapse">
-                <tbody>
-                  {sortItemsByTime(day.items || []).map((item) => {
-                    const cat = getCategoryMeta(item.type);
-                    const timeStr =
-                      item.type === 'transport'
-                        ? `${item.startTime || '--:--'}~${item.endTime || '--:--'}`
-                        : item.time || '--:--';
-                    return (
-                      <tr key={item.id} className="border-b border-slate-100 align-top">
-                        <td className="py-2 pr-3 w-24 font-mono text-xs text-slate-600 whitespace-nowrap">
-                          {timeStr}
-                        </td>
-                        <td className="py-2 pr-2">
-                          <div className="font-semibold text-slate-900">
-                            <span className="text-xs text-indigo-600 mr-1.5">[{cat.label}]</span>
-                            {item.placeName}
+        {trip.days.map((day, idx) => (
+          <section key={day.id} className="mb-7 break-inside-avoid">
+            <h2 className="text-base font-bold text-indigo-700 border-b-2 border-indigo-100 pb-1.5 mb-3">
+              Day {idx + 1}
+              {day.date ? ` · ${formatShortDate(day.date)} (${getDayOfWeek(day.date)})` : ''}
+              {day.label ? ` — ${day.label}` : ''}
+            </h2>
+            <table className="w-full text-sm border-collapse">
+              <tbody>
+                {sortItemsByTime(day.items || []).map((item) => {
+                  const cat = getCategoryMeta(item.type);
+                  const timeStr =
+                    item.type === 'transport'
+                      ? `${item.startTime || '--:--'}~${item.endTime || '--:--'}`
+                      : item.time || '--:--';
+                  return (
+                    <tr key={item.id} className="border-b border-slate-100 align-top">
+                      <td className="py-2 pr-3 w-24 font-mono text-xs text-slate-600 whitespace-nowrap">
+                        {timeStr}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <div className="font-semibold text-slate-900">
+                          <span className="text-xs text-indigo-600 mr-1.5">[{cat.label}]</span>
+                          {item.placeName}
+                        </div>
+                        {(item.flightNumber || item.bookingCode || item.isReserved) && (
+                          <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-2">
+                            {item.flightNumber && <span>편명: {item.flightNumber}</span>}
+                            {item.bookingCode && <span>예약번호: {item.bookingCode}</span>}
+                            {item.isReserved && <span>✓ 예약 완료</span>}
                           </div>
-                          {(item.flightNumber || item.bookingCode || item.isReserved) && (
-                            <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-2">
-                              {item.flightNumber && <span>편명: {item.flightNumber}</span>}
-                              {item.bookingCode && <span>예약번호: {item.bookingCode}</span>}
-                              {item.isReserved && <span>✓ 예약 완료</span>}
-                            </div>
-                          )}
-                          {item.memo && (
-                            <div className="text-xs text-slate-500 mt-1 whitespace-pre-wrap">
-                              {item.memo}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {(!day.items || day.items.length === 0) && (
-                    <tr>
-                      <td className="py-2 text-xs text-slate-400">등록된 일정 없음</td>
+                        )}
+                        {item.memo && (
+                          <div className="text-xs text-slate-500 mt-1 whitespace-pre-wrap">
+                            {item.memo}
+                          </div>
+                        )}
+                      </td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </section>
-          ))
-        )}
+                  );
+                })}
+                {(!day.items || day.items.length === 0) && (
+                  <tr>
+                    <td className="py-2 text-xs text-slate-400">등록된 일정 없음</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </section>
+        ))}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-28 max-w-md mx-auto relative shadow-sm">
-      <style>{`
-        .no-scrollbar::-webkit-scrollbar { display: none; }
-        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-      `}</style>
+    <div className="min-h-[100dvh] bg-slate-100 flex justify-center">
+      <div className="w-full max-w-[430px] min-h-[100dvh] bg-slate-50 text-slate-900 relative shadow-md pb-[calc(6rem+env(safe-area-inset-bottom))]">
+        <style>{`
+          .no-scrollbar::-webkit-scrollbar { display: none; }
+          .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        `}</style>
 
-      {!isOnline && (
-        <div className="sticky top-0 z-40 bg-amber-500 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-1.5">
-          <WifiOff className="w-3.5 h-3.5" />
-          오프라인 모드 (저장된 일정 표시 중)
-        </div>
-      )}
+        {/* Offline Banner */}
+        {!isOnline && (
+          <div className="sticky top-0 z-40 bg-amber-500 text-white text-xs font-semibold px-4 py-1.5 flex items-center justify-center gap-1.5">
+            <WifiOff className="w-3.5 h-3.5" />
+            오프라인 모드(저장된 일정 표시 중)
+          </div>
+        )}
 
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-100 px-4 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              sbStatus === 'connected'
-                ? 'bg-emerald-500'
+        {/* Sticky Top Header */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 px-4 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                sbStatus === 'connected'
+                  ? 'bg-emerald-500'
+                  : sbStatus === 'error'
+                  ? 'bg-rose-500'
+                  : 'bg-slate-300'
+              }`}
+            />
+            <span>
+              {sbStatus === 'connected'
+                ? '실시간 공유 중'
                 : sbStatus === 'error'
-                ? 'bg-rose-500'
-                : 'bg-slate-300'
-            }`}
-          />
-          <span>
-            {sbStatus === 'connected'
-              ? '실시간 공유 중'
-              : sbStatus === 'error'
-              ? '동기화 확인 필요'
-              : '기기 자동 저장'}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setBackupModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
-          >
-            <Download className="w-3.5 h-3.5" />
-            비상용 백업
-          </button>
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-            aria-label="동기화 설정"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
+                ? '동기화 확인 필요'
+                : '기기 자동 저장'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setBackupModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5" />
+              비상용 백업
+            </button>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
+              aria-label="동기화 설정"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
 
-      {/* Hero Header: Title ABOVE Photo */}
-      <section className="px-4 pt-3 pb-2">
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-          <div className="px-4 pt-3.5 pb-3 flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-bold text-slate-900 leading-snug break-words">
-                {trip.title || '우리의 여행 일정'}
-              </h1>
-              {trip.subtitle && (
-                <p className="text-xs text-slate-500 mt-1 break-words">{trip.subtitle}</p>
-              )}
-              {trip.startDate && trip.endDate && (
-                <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mt-2">
-                  <CalendarRange className="w-3 h-3" />
-                  {trip.startDate} ~ {trip.endDate} ({trip.days.length}일)
-                </p>
-              )}
+        {/* Hero Section: Title ABOVE Cover Photo */}
+        <section className="px-4 pt-3 pb-2">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div className="px-4 pt-3.5 pb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-bold text-slate-900 leading-snug break-words">
+                  {trip.title || '우리의 여행 일정'}
+                </h1>
+                {trip.subtitle && (
+                  <p className="text-xs text-slate-500 mt-0.5 break-words">{trip.subtitle}</p>
+                )}
+                {trip.startDate && trip.endDate && (
+                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mt-2">
+                    <CalendarRange className="w-3 h-3" />
+                    {trip.startDate} ~ {trip.endDate} ({trip.days.length}일)
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={openHeroModal}
+                className="shrink-0 bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                편집
+              </button>
             </div>
             <button
               onClick={openHeroModal}
-              className="shrink-0 bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1"
+              className="w-full block h-36 bg-gradient-to-br from-indigo-500 to-violet-500 relative overflow-hidden"
+              aria-label="대표 사진 편집"
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              편집
+              {trip.coverImage ? (
+                <img
+                  src={trip.coverImage}
+                  alt="여행 대표 사진"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center text-white/85 gap-1">
+                  <ImageIcon className="w-9 h-9 opacity-75" />
+                  <span className="text-xs font-medium">탭해서 대표 사진 넣기</span>
+                </div>
+              )}
             </button>
           </div>
+        </section>
 
+        {/* Horizontal Date Tabs */}
+        <nav className="sticky top-[52px] z-20 bg-slate-50/95 backdrop-blur px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70">
           <button
-            onClick={openHeroModal}
-            className="w-full block h-40 bg-gradient-to-br from-indigo-500 to-violet-500 relative overflow-hidden"
-            aria-label="대표 사진 편집"
+            onClick={() => setSelectedDayId('ALL')}
+            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+              selectedDayId === 'ALL'
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-white text-slate-600 border-slate-200'
+            }`}
           >
-            {trip.coverImage ? (
-              <img
-                src={trip.coverImage}
-                alt="여행 대표 사진"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-white/80 gap-1.5">
-                <ImageIcon className="w-10 h-10 opacity-70" />
-                <span className="text-xs font-medium">탭해서 대표 사진 넣기</span>
-              </div>
-            )}
+            전체 보기
           </button>
-        </div>
-      </section>
+          {trip.days.map((day, idx) => {
+            const active = day.id === selectedDayId;
+            return (
+              <button
+                key={day.id}
+                onClick={() => setSelectedDayId(day.id)}
+                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                Day {idx + 1}
+                {day.date ? ` - ${formatShortDate(day.date)}` : ''}
+              </button>
+            );
+          })}
+          <button
+            onClick={openRangeModal}
+            className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            기간 설정
+          </button>
+          <button
+            onClick={openAddDay}
+            className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-dashed border-slate-300 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            하루 추가
+          </button>
+        </nav>
 
-      {/* Horizontal Date Tabs */}
-      <nav className="sticky top-[45px] z-20 bg-slate-50/95 backdrop-blur px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-slate-200/70">
-        {trip.days.map((day, idx) => {
-          const active = day.id === selectedDayId;
-          return (
-            <button
-              key={day.id}
-              onClick={() => {
-                if (active) openEditDay(day);
-                else setSelectedDayId(day.id);
-              }}
-              className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
-                active
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
-              }`}
-            >
-              <div className="flex items-center gap-1">
-                <span>Day {idx + 1}</span>
-                {day.date && (
-                  <span className={active ? 'text-indigo-100' : 'text-slate-400'}>
-                    · {formatShortDate(day.date)}
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-        <button
-          onClick={openRangeModal}
-          className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
-        >
-          <CalendarRange className="w-3.5 h-3.5" />
-          기간 일괄 생성
-        </button>
-        <button
-          onClick={openAddDay}
-          className="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-dashed border-slate-300 flex items-center gap-1"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          하루 추가
-        </button>
-      </nav>
-
-      {/* Main Content */}
-      <main className="px-4 pt-4">
-        {!selectedDay ? (
-          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-7 text-center mt-2">
-            <p className="text-sm font-semibold text-slate-700 mb-1">
-              아직 추가된 날짜가 없습니다
-            </p>
-            <p className="text-xs text-slate-400 mb-4">
-              여행 기간(출발일~도착일)을 한 번에 넣으면 Day별 탭이 자동으로 생성됩니다.
-            </p>
-            <div className="flex items-center justify-center gap-2">
+        {/* Main Content: Days Stacked Vertically */}
+        <main className="px-4 pt-4 space-y-6">
+          {trip.days.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-7 text-center">
+              <p className="text-sm font-semibold text-slate-700 mb-1">
+                아직 생성된 날짜가 없습니다
+              </p>
+              <p className="text-xs text-slate-400 mb-4">
+                여행 기간을 한 번에 입력하면 모든 날짜가 아래로 쭉 생성됩니다.
+              </p>
               <button
                 onClick={openRangeModal}
                 className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
@@ -921,494 +983,520 @@ export default function App() {
                 <CalendarRange className="w-4 h-4" />
                 여행 기간 한 번에 넣기
               </button>
-              <button
-                onClick={openAddDay}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" />
-                하루씩
-              </button>
             </div>
-          </div>
-        ) : (
-          <>
-            <button
-              onClick={() => openEditDay(selectedDay)}
-              className="w-full mb-3 flex items-center justify-between bg-white px-4 py-2.5 rounded-xl border border-slate-200/80 text-left"
-            >
-              <div>
-                <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-                  <span>Day {selectedDayIndex + 1}</span>
-                  {selectedDay.date && (
-                    <span className="text-indigo-600 font-semibold">
-                      {formatShortDate(selectedDay.date)} ({getDayOfWeek(selectedDay.date)})
-                    </span>
-                  )}
-                </div>
-                {selectedDay.label && (
-                  <p className="text-xs text-slate-500 mt-0.5">{selectedDay.label}</p>
-                )}
-              </div>
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Edit3 className="w-3.5 h-3.5" />
-                날짜 수정
-              </span>
-            </button>
-
-            {sortedItems.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center">
-                <p className="text-sm text-slate-500 mb-1">이 날짜에 등록된 일정이 없어요</p>
-                <p className="text-xs text-slate-400">
-                  아래 <strong>+ 일정 추가</strong> 버튼을 눌러 시작해 보세요.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {sortedItems.map((item) => {
-                  const cat = getCategoryMeta(item.type);
-                  const Icon = cat.icon;
-                  const isMemoOpen = Boolean(expandedMemos[item.id]);
-                  const hasMemo = Boolean(item.memo && item.memo.trim());
-                  return (
-                    <article
-                      key={item.id}
-                      className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cat.badgeClass}`}
-                          >
-                            <Icon className="w-3 h-3" />
-                            {cat.label}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600">
-                            <Clock className="w-3 h-3 text-slate-400" />
-                            {item.type === 'transport'
-                              ? `${item.startTime || '--:--'} → ${item.endTime || '--:--'}`
-                              : item.time || '--:--'}
-                          </span>
-                          {item.type !== 'transport' && item.isReserved && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              예약완료
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => openEditItem(item)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
-                          aria-label="일정 수정"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <h3 className="text-base font-bold text-slate-900 mt-2">
-                        {item.placeName}
-                      </h3>
-
-                      {(item.flightNumber || item.bookingCode) && (
-                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                          {item.flightNumber && (
-                            <span className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 font-medium">
-                              편명/열차: {item.flightNumber}
-                            </span>
-                          )}
-                          {item.bookingCode && (
-                            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono font-semibold inline-flex items-center gap-1">
-                              <Hash className="w-3 h-3 text-slate-400" />
-                              {item.bookingCode}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {hasMemo && (
-                        <div className="mt-2.5 bg-slate-50 rounded-xl px-3 py-2">
-                          <button
-                            onClick={() => toggleMemo(item.id)}
-                            className="w-full flex items-center justify-between text-left text-xs text-slate-600 font-medium"
-                          >
-                            <span className="flex items-center gap-1.5 truncate pr-2">
-                              <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span
-                                className={
-                                  isMemoOpen ? 'font-semibold text-slate-700' : 'truncate'
-                                }
-                              >
-                                {isMemoOpen ? '메모 접기' : item.memo}
-                              </span>
-                            </span>
-                            {isMemoOpen ? (
-                              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                            ) : (
-                              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                            )}
-                          </button>
-                          {isMemoOpen && (
-                            <p className="text-xs text-slate-700 whitespace-pre-wrap mt-2 leading-relaxed border-t border-slate-200/70 pt-2">
-                              {item.memo}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="mt-3 flex items-center justify-end">
-                        <a
-                          href={buildGoogleMapsUrl(item)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold"
-                        >
-                          <MapPin className="w-3.5 h-3.5" />
-                          구글맵 보기
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-full max-w-md px-5 z-20 pointer-events-none">
-        <button
-          onClick={openAddItem}
-          className="pointer-events-auto ml-auto flex items-center gap-1.5 px-5 py-3.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 active:scale-95 transition-transform"
-        >
-          <Plus className="w-5 h-5" />
-          일정 추가
-        </button>
-      </div>
-
-      {toast && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
-          {toast}
-        </div>
-      )}
-
-      {/* Hero Edit Modal */}
-      {heroModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">여행 제목 · 기간 · 대표 사진</h2>
-              <button onClick={() => setHeroModalOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">여행 제목</label>
-                <input
-                  value={heroDraft.title}
-                  onChange={(e) => setHeroDraft((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="예: 도쿄 4박 5일 커플 여행"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">부제 / 메모</label>
-                <input
-                  value={heroDraft.subtitle}
-                  onChange={(e) => setHeroDraft((p) => ({ ...p, subtitle: e.target.value }))}
-                  placeholder="예: 설레는 첫 해외여행"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3">
-                <p className="text-xs font-semibold text-indigo-700 mb-2 flex items-center gap-1">
-                  <CalendarRange className="w-3.5 h-3.5" />
-                  여행 기간 (입력 시 일별 탭 자동 생성)
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">출발일</label>
-                    <input
-                      type="date"
-                      value={heroDraft.startDate}
-                      onChange={(e) =>
-                        setHeroDraft((p) => ({ ...p, startDate: e.target.value }))
-                      }
-                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">도착일</label>
-                    <input
-                      type="date"
-                      value={heroDraft.endDate}
-                      onChange={(e) => setHeroDraft((p) => ({ ...p, endDate: e.target.value }))}
-                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">대표 사진</label>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleCoverUpload}
-                  className="hidden"
-                />
-                <div className="flex gap-2 mb-2">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold"
-                  >
-                    사진첩에서 선택
-                  </button>
-                  {heroDraft.coverImage && (
+          ) : (
+            visibleDays.map((day) => {
+              const dayIndex = trip.days.findIndex((d) => d.id === day.id);
+              const items = sortItemsByTime(day.items || []);
+              return (
+                <section key={day.id} className="space-y-2.5">
+                  <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/90">
                     <button
-                      onClick={() => setHeroDraft((p) => ({ ...p, coverImage: '' }))}
-                      className="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-semibold"
+                      onClick={() => openEditDay(day)}
+                      className="text-left min-w-0 flex-1"
                     >
-                      사진 제거
+                      <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <span className="text-indigo-600">Day {dayIndex + 1}</span>
+                        {day.date && (
+                          <span className="text-slate-700">
+                            {formatShortDate(day.date)} ({getDayOfWeek(day.date)})
+                          </span>
+                        )}
+                      </div>
+                      {day.label && (
+                        <p className="text-xs text-slate-500 truncate mt-0.5">{day.label}</p>
+                      )}
                     </button>
+                    <button
+                      onClick={() => openAddItem(day.id)}
+                      className="shrink-0 ml-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      추가
+                    </button>
+                  </div>
+
+                  {items.length === 0 ? (
+                    <div className="bg-white/70 rounded-2xl border border-dashed border-slate-200 py-5 px-4 text-center text-xs text-slate-400">
+                      등록된 일정이 없습니다. 우측 상단 <strong>+ 추가</strong>를 눌러 채워 보세요.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {items.map((item) => {
+                        const cat = getCategoryMeta(item.type);
+                        const Icon = cat.icon;
+                        const isMemoOpen = Boolean(expandedMemos[item.id]);
+                        const hasMemo = Boolean(item.memo && item.memo.trim());
+                        return (
+                          <article
+                            key={item.id}
+                            className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${cat.badgeClass}`}
+                                >
+                                  <Icon className="w-3 h-3" />
+                                  {cat.label}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  {item.type === 'transport'
+                                    ? `${item.startTime || '--:--'} → ${item.endTime || '--:--'}`
+                                    : item.time || '--:--'}
+                                </span>
+                                {item.type !== 'transport' && item.isReserved && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    예약완료
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                onClick={() => openEditItem(day.id, item)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+                                aria-label="일정 수정"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                            </div>
+
+                            <h3 className="text-[15px] font-bold text-slate-900 mt-2 leading-snug">
+                              {item.placeName}
+                            </h3>
+
+                            {(item.flightNumber || item.bookingCode) && (
+                              <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                                {item.flightNumber && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-medium">
+                                    편명: {item.flightNumber}
+                                  </span>
+                                )}
+                                {item.bookingCode && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-mono font-semibold inline-flex items-center gap-1">
+                                    <Hash className="w-3 h-3 text-slate-400" />
+                                    {item.bookingCode}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {hasMemo && (
+                              <div className="mt-2.5 bg-slate-50 rounded-xl px-3 py-2">
+                                <button
+                                  onClick={() => toggleMemo(item.id)}
+                                  className="w-full flex items-center justify-between text-left text-xs text-slate-600 font-medium"
+                                >
+                                  <span className="flex items-center gap-1.5 truncate pr-2">
+                                    <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <span
+                                      className={
+                                        isMemoOpen ? 'font-semibold text-slate-700' : 'truncate'
+                                      }
+                                    >
+                                      {isMemoOpen ? '메모 접기' : item.memo}
+                                    </span>
+                                  </span>
+                                  {isMemoOpen ? (
+                                    <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                                  )}
+                                </button>
+                                {isMemoOpen && (
+                                  <p className="text-xs text-slate-700 whitespace-pre-wrap mt-2 leading-relaxed border-t border-slate-200/70 pt-2">
+                                    {item.memo}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="mt-3 flex items-center justify-end">
+                              <a
+                                href={buildGoogleMapsUrl(item)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold"
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                                구글맵 보기
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
                   )}
+                </section>
+              );
+            })
+          )}
+        </main>
+
+        {/* Fixed Bottom Floating Add Button */}
+        <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-4 z-20 pointer-events-none">
+          <button
+            onClick={() => openAddItem()}
+            className="pointer-events-auto ml-auto flex items-center gap-1.5 px-5 py-3.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 active:scale-95 transition-transform"
+          >
+            <Plus className="w-5 h-5" />
+            일정 추가
+          </button>
+        </div>
+
+        {/* Toast */}
+        {toast && (
+          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap">
+            <Check className="w-3.5 h-3.5 text-emerald-400" />
+            {toast}
+          </div>
+        )}
+
+        {/* Hero Edit Modal */}
+        {heroModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-h-[90dvh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold">여행 제목 · 기간 · 대표 사진</h2>
+                <button onClick={() => setHeroModalOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">여행 제목</label>
+                  <input
+                    value={heroDraft.title}
+                    onChange={(e) => setHeroDraft((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="예: 도쿄 4박 5일 커플 여행"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
                 </div>
-                <input
-                  value={heroDraft.coverImage}
-                  onChange={(e) => setHeroDraft((p) => ({ ...p, coverImage: e.target.value }))}
-                  placeholder="또는 이미지 URL 붙여넣기 (https://...)"
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
-              <button
-                onClick={saveHero}
-                className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm mt-2"
-              >
-                저장하기
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Date Range Modal */}
-      {rangeModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-bold flex items-center gap-1.5">
-                <CalendarRange className="w-4 h-4 text-indigo-600" />
-                여행 기간 일괄 생성
-              </h2>
-              <button onClick={() => setRangeModalOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-500 mb-4">
-              출발일과 도착일을 선택하면 Day 1부터 마지막 날까지 탭이 한 번에 만들어집니다. 기존 날짜에 넣어둔 일정은 그대로 유지됩니다.
-            </p>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">출발일</label>
-                <input
-                  type="date"
-                  value={rangeDraft.startDate}
-                  onChange={(e) =>
-                    setRangeDraft((p) => ({ ...p, startDate: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">도착일</label>
-                <input
-                  type="date"
-                  value={rangeDraft.endDate}
-                  onChange={(e) => setRangeDraft((p) => ({ ...p, endDate: e.target.value }))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-            </div>
-            <button
-              onClick={applyDateRange}
-              className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
-            >
-              일별 탭 한 번에 만들기
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Day Add/Edit Modal */}
-      {dayModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">
-                {editingDayId ? '날짜 수정' : '새 날짜 추가'}
-              </h2>
-              <button onClick={() => setDayModalOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">날짜 선택</label>
-                <input
-                  type="date"
-                  value={dayDraft.date}
-                  onChange={(e) => setDayDraft((p) => ({ ...p, date: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  간단한 제목 (선택)
-                </label>
-                <input
-                  value={dayDraft.label}
-                  onChange={(e) => setDayDraft((p) => ({ ...p, label: e.target.value }))}
-                  placeholder="예: 시부야 & 신주쿠 투어"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-              </div>
-              <div className="flex gap-2 pt-1">
-                {editingDayId && (
-                  <button
-                    onClick={deleteDay}
-                    className="px-4 py-3 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm flex items-center gap-1"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    삭제
-                  </button>
-                )}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">부제 / 메모</label>
+                  <input
+                    value={heroDraft.subtitle}
+                    onChange={(e) => setHeroDraft((p) => ({ ...p, subtitle: e.target.value }))}
+                    placeholder="예: 설레는 첫 해외여행"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3">
+                  <p className="text-xs font-semibold text-indigo-700 mb-2 flex items-center gap-1">
+                    <CalendarRange className="w-3.5 h-3.5" />
+                    여행 기간 (날짜별 일정 자동 생성)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">출발일</label>
+                      <input
+                        type="date"
+                        value={heroDraft.startDate}
+                        onChange={(e) =>
+                          setHeroDraft((p) => ({ ...p, startDate: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">도착일</label>
+                      <input
+                        type="date"
+                        value={heroDraft.endDate}
+                        onChange={(e) =>
+                          setHeroDraft((p) => ({ ...p, endDate: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">대표 사진</label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCoverUpload}
+                    className="hidden"
+                  />
+                  <div className="flex gap-2 mb-2">
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex-1 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold"
+                    >
+                      사진첩에서 선택
+                    </button>
+                    {heroDraft.coverImage && (
+                      <button
+                        onClick={() => setHeroDraft((p) => ({ ...p, coverImage: '' }))}
+                        className="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-semibold"
+                      >
+                        제거
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    value={heroDraft.coverImage}
+                    onChange={(e) =>
+                      setHeroDraft((p) => ({ ...p, coverImage: e.target.value }))
+                    }
+                    placeholder="또는 이미지 URL 붙여넣기 (https://...)"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
                 <button
-                  onClick={saveDay}
-                  className="flex-1 py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
+                  onClick={saveHero}
+                  className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm mt-2"
                 >
                   저장하기
                 </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Item Add/Edit Bottom Sheet */}
-      {itemModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">
-                {editingItemId ? '일정 수정' : '새 일정 추가'}
-              </h2>
-              <button onClick={() => setItemModalOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
+        {/* Date Range Modal */}
+        {rangeModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-base font-bold flex items-center gap-1.5">
+                  <CalendarRange className="w-4 h-4 text-indigo-600" />
+                  여행 기간 일괄 생성
+                </h2>
+                <button onClick={() => setRangeModalOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 mb-4">
+                출발일과 도착일을 선택하면 Day 1부터 마지막 날까지 아래로 쭉 생성됩니다. 기존 날짜의 일정은 그대로 유지됩니다.
+              </p>
+              <div className="grid grid-cols-2 gap-3 mb-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">출발일</label>
+                  <input
+                    type="date"
+                    value={rangeDraft.startDate}
+                    onChange={(e) =>
+                      setRangeDraft((p) => ({ ...p, startDate: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">도착일</label>
+                  <input
+                    type="date"
+                    value={rangeDraft.endDate}
+                    onChange={(e) =>
+                      setRangeDraft((p) => ({ ...p, endDate: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+              <button
+                onClick={applyDateRange}
+                className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
+              >
+                날짜별 일정 한 번에 생성하기
               </button>
             </div>
+          </div>
+        )}
 
-            <div className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">일정 유형</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {CATEGORIES.map((cat) => {
-                    const Icon = cat.icon;
-                    const active = itemDraft.type === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setItemDraft((p) => ({ ...p, type: cat.id }))}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1 ${
-                          active
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        {cat.label}
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* Day Add/Edit Modal */}
+        {dayModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold">
+                  {editingDayId ? '날짜 수정' : '새 날짜 추가'}
+                </h2>
+                <button onClick={() => setDayModalOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-
-              {itemDraft.type === 'transport' ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">출발 시간</label>
-                    <input
-                      type="time"
-                      value={itemDraft.startTime}
-                      onChange={(e) => setItemDraft((p) => ({ ...p, startTime: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">도착 시간</label>
-                    <input
-                      type="time"
-                      value={itemDraft.endTime}
-                      onChange={(e) => setItemDraft((p) => ({ ...p, endTime: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-end gap-3">
-                  <div className="flex-1">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">시간</label>
-                    <input
-                      type="time"
-                      value={itemDraft.time}
-                      onChange={(e) => setItemDraft((p) => ({ ...p, time: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 pb-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={itemDraft.isReserved}
-                      onChange={(e) =>
-                        setItemDraft((p) => ({ ...p, isReserved: e.target.checked }))
-                      }
-                      className="w-4 h-4 accent-indigo-600"
-                    />
-                    예약 완료
-                  </label>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  {itemDraft.type === 'transport' ? '노선 / 공항 / 역 이름' : '장소명'}
-                </label>
-                <div className="flex gap-2">
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">날짜 선택</label>
                   <input
-                    value={itemDraft.placeName}
-                    onChange={(e) => setItemDraft((p) => ({ ...p, placeName: e.target.value }))}
-                    placeholder={
-                      itemDraft.type === 'transport'
-                        ? '예: 인천공항 → 나리타공항'
-                        : '예: 시부야 스카이'
-                    }
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    type="date"
+                    value={dayDraft.date}
+                    onChange={(e) => setDayDraft((p) => ({ ...p, date: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
                   />
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                      itemDraft.placeName || ''
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    하루 테마/제목 (선택)
+                  </label>
+                  <input
+                    value={dayDraft.label}
+                    onChange={(e) => setDayDraft((p) => ({ ...p, label: e.target.value }))}
+                    placeholder="예: 시부야 & 신주쿠 투어"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div className="flex gap-2 pt-1">
+                  {editingDayId && (
+                    <button
+                      onClick={deleteDay}
+                      className="px-4 py-3 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm flex items-center gap-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      삭제
+                    </button>
+                  )}
+                  <button
+                    onClick={saveDay}
+                    className="flex-1 py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
                   >
-                    <Search className="w-3.5 h-3.5" />
-                    장소 검색
-                  </a>
+                    저장하기
+                  </button>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
 
-              <div className="grid grid-cols-1 gap-2">
+        {/* Item Add/Edit Bottom Sheet */}
+        {itemModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-h-[92dvh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold">
+                  {editingItemId ? '일정 수정' : '새 일정 추가'}
+                </h2>
+                <button onClick={() => setItemModalOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">날짜 선택</label>
+                  <select
+                    value={targetDayId}
+                    onChange={(e) => setTargetDayId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                  >
+                    {trip.days.map((d, i) => (
+                      <option key={d.id} value={d.id}>
+                        Day {i + 1} {d.date ? `(${formatShortDate(d.date)})` : ''} {d.label ? `- ${d.label}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">일정 유형</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CATEGORIES.map((cat) => {
+                      const Icon = cat.icon;
+                      const active = itemDraft.type === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setItemDraft((p) => ({ ...p, type: cat.id }))}
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1 ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {itemDraft.type === 'transport' ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">출발 시간</label>
+                      <input
+                        type="time"
+                        value={itemDraft.startTime}
+                        onChange={(e) =>
+                          setItemDraft((p) => ({ ...p, startTime: e.target.value }))
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">도착 시간</label>
+                      <input
+                        type="time"
+                        value={itemDraft.endTime}
+                        onChange={(e) =>
+                          setItemDraft((p) => ({ ...p, endTime: e.target.value }))
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-end gap-3">
+                    <div className="flex-1">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">시간</label>
+                      <input
+                        type="time"
+                        value={itemDraft.time}
+                        onChange={(e) => setItemDraft((p) => ({ ...p, time: e.target.value }))}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 pb-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={itemDraft.isReserved}
+                        onChange={(e) =>
+                          setItemDraft((p) => ({ ...p, isReserved: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-indigo-600"
+                      />
+                      예약 완료
+                    </label>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {itemDraft.type === 'transport' ? '노선 / 공항 / 역 이름' : '장소명'}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      value={itemDraft.placeName}
+                      onChange={(e) =>
+                        setItemDraft((p) => ({ ...p, placeName: e.target.value }))
+                      }
+                      placeholder={
+                        itemDraft.type === 'transport'
+                          ? '예: 인천공항 → 나리타공항'
+                          : '예: 시부야 스카이'
+                      }
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    />
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                        itemDraft.placeName || ''
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      검색
+                    </a>
+                  </div>
+                </div>
+
                 {itemDraft.type === 'transport' && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1424,157 +1512,160 @@ export default function App() {
                     />
                   </div>
                 )}
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
                     예약번호 (선택)
                   </label>
                   <input
                     value={itemDraft.bookingCode}
-                    onChange={(e) => setItemDraft((p) => ({ ...p, bookingCode: e.target.value }))}
+                    onChange={(e) =>
+                      setItemDraft((p) => ({ ...p, bookingCode: e.target.value }))
+                    }
                     placeholder="예: ABC12345"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  구글맵 URL 직접 붙여넣기 (선택)
-                </label>
-                <input
-                  value={itemDraft.mapUrl}
-                  onChange={(e) => setItemDraft((p) => ({ ...p, mapUrl: e.target.value }))}
-                  placeholder="https://maps.app.goo.gl/..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    구글맵 URL 직접 붙여넣기 (선택)
+                  </label>
+                  <input
+                    value={itemDraft.mapUrl}
+                    onChange={(e) => setItemDraft((p) => ({ ...p, mapUrl: e.target.value }))}
+                    placeholder="https://maps.app.goo.gl/..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  메모 (준비물, 동선 팁, 주의사항 등)
-                </label>
-                <textarea
-                  rows={4}
-                  value={itemDraft.memo}
-                  onChange={(e) => setItemDraft((p) => ({ ...p, memo: e.target.value }))}
-                  placeholder="자유롭게 긴 메모를 남겨 보세요."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm resize-none"
-                />
-              </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    메모 (예약 확인 번호, 준비물, 동선 팁 등)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={itemDraft.memo}
+                    onChange={(e) => setItemDraft((p) => ({ ...p, memo: e.target.value }))}
+                    placeholder="자유롭게 긴 메모를 남겨 보세요."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm resize-none"
+                  />
+                </div>
 
-              <div className="flex gap-2 pt-1">
-                {editingItemId && (
+                <div className="flex gap-2 pt-1">
+                  {editingItemId && (
+                    <button
+                      onClick={deleteItem}
+                      className="px-4 py-3 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm flex items-center gap-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      삭제
+                    </button>
+                  )}
                   <button
-                    onClick={deleteItem}
-                    className="px-4 py-3 rounded-xl bg-rose-50 text-rose-600 font-semibold text-sm flex items-center gap-1"
+                    onClick={saveItem}
+                    className="flex-1 py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
                   >
-                    <Trash2 className="w-4 h-4" />
-                    삭제
+                    저장하기
                   </button>
-                )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Emergency Backup Modal */}
+        {backupModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base font-bold">비상용 백업</h2>
+                <button onClick={() => setBackupModalOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="space-y-2.5">
                 <button
-                  onClick={saveItem}
-                  className="flex-1 py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm"
+                  onClick={downloadTxt}
+                  className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
                 >
-                  저장하기
+                  <Download className="w-5 h-5 text-indigo-600 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-slate-800">텍스트(.txt) 파일 다운로드</div>
+                    <div className="text-xs text-slate-500">전체 일정을 보기 좋게 저장합니다</div>
+                  </div>
+                </button>
+                <button
+                  onClick={copyTxt}
+                  className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
+                >
+                  <Copy className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-slate-800">클립보드 복사</div>
+                    <div className="text-xs text-slate-500">카톡이나 메모앱에 바로 붙여넣기</div>
+                  </div>
+                </button>
+                <button
+                  onClick={openPrintView}
+                  className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
+                >
+                  <Printer className="w-5 h-5 text-amber-600 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-slate-800">인쇄 · PDF 저장용 요약 화면</div>
+                    <div className="text-xs text-slate-500">버튼을 숨기고 깔끔하게 출력합니다</div>
+                  </div>
                 </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Emergency Backup Modal */}
-      {backupModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">비상용 백업</h2>
-              <button onClick={() => setBackupModalOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2.5">
-              <button
-                onClick={downloadTxt}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
-              >
-                <Download className="w-5 h-5 text-indigo-600 shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-slate-800">텍스트(.txt) 파일 다운로드</div>
-                  <div className="text-xs text-slate-500">전체 일정을 보기 좋게 저장합니다</div>
-                </div>
-              </button>
-              <button
-                onClick={copyTxt}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
-              >
-                <Copy className="w-5 h-5 text-emerald-600 shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-slate-800">클립보드 복사</div>
-                  <div className="text-xs text-slate-500">카톡이나 메모앱에 바로 붙여넣기</div>
-                </div>
-              </button>
-              <button
-                onClick={openPrintView}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center gap-3 text-left"
-              >
-                <Printer className="w-5 h-5 text-amber-600 shrink-0" />
-                <div>
-                  <div className="text-sm font-bold text-slate-800">인쇄 · PDF 저장용 요약 화면</div>
-                  <div className="text-xs text-slate-500">버튼을 숨기고 깔끔하게 출력합니다</div>
-                </div>
-              </button>
+        {/* Supabase Sync Settings Modal */}
+        {settingsOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
+            <div className="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-base font-bold flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 text-indigo-600" />
+                  Supabase 실시간 공유 설정
+                </h2>
+                <button onClick={() => setSettingsOpen(false)} className="p-1 text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 mb-3">
+                비워 두면 기기 내부(localStorage)에만 자동 저장됩니다. 두 사람이 같은 정보를 입력하면 실시간으로 동기화됩니다.
+              </p>
+              <div className="space-y-2.5">
+                <input
+                  value={sbCfg.url}
+                  onChange={(e) => setSbCfg((p) => ({ ...p, url: e.target.value.trim() }))}
+                  placeholder="Project URL (https://xxxx.supabase.co)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
+                />
+                <input
+                  value={sbCfg.anonKey}
+                  onChange={(e) => setSbCfg((p) => ({ ...p, anonKey: e.target.value.trim() }))}
+                  placeholder="Anon Public Key"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
+                />
+                <input
+                  value={sbCfg.tripId}
+                  onChange={(e) => setSbCfg((p) => ({ ...p, tripId: e.target.value.trim() }))}
+                  placeholder="공유 여행 ID (예: tokyo-2027)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
+                />
+                <button
+                  onClick={saveSupabaseConfig}
+                  className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm mt-1"
+                >
+                  설정 저장하기
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Supabase Sync Settings Modal */}
-      {settingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-bold flex items-center gap-1.5">
-                <Cloud className="w-4 h-4 text-indigo-600" />
-                Supabase 실시간 공유 설정
-              </h2>
-              <button onClick={() => setSettingsOpen(false)} className="p-1 text-slate-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-500 mb-3">
-              비워 두면 기기 내부(localStorage)에만 자동 저장됩니다. 두 사람이 같은 정보를 입력하면 실시간으로 동기화됩니다.
-            </p>
-            <div className="space-y-2.5">
-              <input
-                value={sbCfg.url}
-                onChange={(e) => setSbCfg((p) => ({ ...p, url: e.target.value.trim() }))}
-                placeholder="Project URL (https://xxxx.supabase.co)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
-              />
-              <input
-                value={sbCfg.anonKey}
-                onChange={(e) => setSbCfg((p) => ({ ...p, anonKey: e.target.value.trim() }))}
-                placeholder="Anon Public Key"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
-              />
-              <input
-                value={sbCfg.tripId}
-                onChange={(e) => setSbCfg((p) => ({ ...p, tripId: e.target.value.trim() }))}
-                placeholder="공유 여행 ID (예: tokyo-2027)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
-              />
-              <button
-                onClick={saveSupabaseConfig}
-                className="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm mt-1"
-              >
-                설정 저장하기
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
