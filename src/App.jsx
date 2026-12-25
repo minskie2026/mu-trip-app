@@ -1097,16 +1097,30 @@ export default function App() {
     setHeroModalOpen(true);
   };
 
-  const handleCoverUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setHeroDraft((prev) => ({ ...prev, coverImage: String(reader.result || '') }));
-    };
-    reader.readAsDataURL(file);
-  };
+ const handleCoverUpload = (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
 
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX_WIDTH = 900;
+      const scale = Math.min(1, MAX_WIDTH / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // 고화질 원본을 가벼운 JPEG(약 80~150KB)로 자동 압축
+      const compressed = canvas.toDataURL('image/jpeg', 0.72);
+      setHeroDraft((prev) => ({ ...prev, coverImage: compressed }));
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+};
   const saveHero = () => {
     let generatedDays = null;
     if (heroDraft.startDate && heroDraft.endDate) {
