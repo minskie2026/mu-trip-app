@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
-const STORAGE_KEY_V3 = 'couple_trip_planner_v4_list';
+const STORAGE_KEY_V3 = 'couple_trip_planner_v5_list';
 const LEGACY_STORAGE_KEY_V2 = 'couple_trip_planner_v2';
 const SUPABASE_CFG_KEY = 'couple_trip_supabase_cfg_v1';
 
@@ -1629,7 +1629,7 @@ export default function App() {
                 {trip.startDate && trip.endDate && (
                   <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mt-2">
                     <CalendarRange className="w-3 h-3" />
-                    {trip.startDate} ~ {trip.endDate} ({trip.days.length}일)
+                    {trip.startDate} ~ {trip.endDate}({trip.days.length}일)
                   </p>
                 )}
               </div>
